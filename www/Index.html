@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Слова из букв</title>
+<style>
+:root {
+  --font-scale: 1;
+  --bg: #FAF3E0;
+  --panel: #FFF9EE;
+  --text: #2C1E16;
+  --accent: #8B5A2B;
+  --accent-soft: #DFC7A7;
+  --btn: #6B4226;
+  --btn-text: #FFFFFF;
+  --ok: #4C7A42;
+  --err: #C0503A;
+  --radius: 14px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+html, body {
+  width: 100%; height: 100vh; height: 100dvh; overflow: hidden;
+  font-family: "Segoe UI", Roboto, Arial, sans-serif;
+  background: var(--bg); color: var(--text);
+}
+#app {
+  position: relative; width: 100%; height: 100vh; height: 100dvh;
+  display: flex; flex-direction: column; overflow: hidden;
+  padding: env(safe-area-inset-top, 8px) 10px env(safe-area-inset-bottom, 8px);
+  background-color: var(--bg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 700' preserveAspectRatio='xMidYMid slice'%3E%3Crect width='400' height='700' fill='%23FAF3E0'/%3E%3Ccircle cx='320' cy='90' r='42' fill='%23F3D999' opacity='0.55'/%3E%3Cpath d='M0 560 Q90 490 180 545 T400 520 L400 700 L0 700 Z' fill='%23EAD8B8' opacity='0.6'/%3E%3Cpath d='M0 610 Q120 555 240 600 T400 580 L400 700 L0 700 Z' fill='%23DFC7A0' opacity='0.55'/%3E%3C/svg%3E");
+  background-size: cover; background-position: center;
+}
+.screen {
+  display: none; flex-direction: column; align-items: center; justify-content: space-between;
+  flex: 1; width: 100%; min-height: 0; overflow: hidden;
+}
+.screen.active { display: flex; animation: screenIn 0.22s ease-out; }
+@keyframes screenIn { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
+
+.home-wrap { flex: 1; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 8px 0; min-height: 0; }
+.home-title { font-size: clamp(28px, calc(32px * var(--font-scale)), 44px); font-weight: 800; text-align: center; line-height: 1.15; }
+.home-sub { font-size: clamp(18px, calc(20px * var(--font-scale)), 26px); color: var(--accent); font-weight: 700; }
+
+.btn {
+  border: none; border-radius: var(--radius); font-weight: 800; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 8px; text-align: center;
+  transition: transform 0.08s; box-shadow: 0 3px 0 rgba(44, 30, 22, 0.18);
+}
+.btn:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(44, 30, 22, 0.18); }
+.btn-home { width: min(88vw, 360px); min-height: 64px; padding: 12px 16px; font-size: clamp(20px, calc(22px * var(--font-scale)), 28px); }
+.btn-primary { background: var(--btn); color: var(--btn-text); }
+.btn-secondary { background: var(--accent-soft); color: var(--text); }
+.btn-danger { background: var(--err); color: #fff; }
+
+#screen-game { justify-content: flex-start; gap: 6px; }
+.top-bar { width: 100%; max-width: 520px; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 2px 0; flex-shrink: 0; }
+.top-btn { background: var(--accent-soft); color: var(--text); border: none; border-radius: 12px; padding: 8px 12px; font-size: clamp(16px, calc(17px * var(--font-scale)), 20px); font-weight: 800; min-height: 44px; white-space: nowrap; flex-shrink: 0; }
+.top-pill { background: var(--panel); border: 2px solid var(--accent-soft); border-radius: 12px; padding: 8px 12px; font-size: clamp(15px, calc(16px * var(--font-scale)), 20px); font-weight: 800; color: var(--text); white-space: nowrap; flex-shrink: 0; }
+
+#targets { width: 100%; max-width: 520px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 2px 0; }
+.target-row { display: flex; gap: 5px; justify-content: center; flex-wrap: nowrap; }
+.slot {
+  width: var(--slot-size, 34px); height: var(--slot-size, 34px); border-bottom: 3px solid var(--accent);
+  background: var(--panel); border-radius: 7px 7px 2px 2px; display: flex; align-items: center; justify-content: center;
+  font-size: var(--slot-font, 20px); font-weight: 800; color: var(--text); flex-shrink: 0;
+}
+.slot.filled { background: var(--ok); color: #fff; border-bottom-color: var(--ok); }
+.slot.hint-open { background: #FBE6A2; color: var(--accent); animation: hintPop 0.45s ease; }
+@keyframes hintPop { 0% { transform: scale(0.7); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
+
+#current-word {
+  width: min(94vw, 420px); height: clamp(44px, 7.5dvh, 60px); flex-shrink: 0;
+  border: 2px dashed var(--accent-soft); border-radius: 12px; background: var(--panel);
+  display: flex; align-items: center; justify-content: center;
+  font-size: clamp(20px, calc(24px * var(--font-scale)), 30px); font-weight: 800; letter-spacing: 3px; color: var(--text);
+}
+#current-word.shake { border-color: var(--err); color: var(--err); background: #FFE6E0; animation: shakeX 0.35s ease; }
+@keyframes shakeX { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-8px); } 50% { transform: translateX(8px); } 75% { transform: translateX(-5px); } }
+#current-word.correct { border-color: var(--ok); color: var(--ok); background: #E6F4E1; }
+
+#circle-area { position: relative; flex: 1; width: 100%; min-height: 0; display: flex; align-items: center; justify-content: center; }
+#circle-wrap { position: relative; width: var(--wheel-size, 250px); height: var(--wheel-size, 250px); touch-action: none; }
+.wheel-ring { position: absolute; inset: 12%; border-radius: 50%; border: 2px dashed rgba(139, 90, 43, 0.22); pointer-events: none; }
+.letter-btn {
+  position: absolute; width: var(--letter-size, 54px); height: var(--letter-size, 54px); border-radius: 50%;
+  background: var(--accent); color: #fff; border: 3px solid #fff; font-size: var(--letter-font, 24px); font-weight: 800;
+  display: flex; align-items: center; justify-content: center; transform: translate(-50%, -50%);
+  box-shadow: 0 4px 8px rgba(44, 30, 22, 0.25); touch-action: none; transition: transform 0.1s, background 0.12s, opacity 0.12s;
+}
+.letter-btn.used { background: #BFA98E; opacity: 0.55; transform: translate(-50%, -50%) scale(0.88); }
+
+.game-controls { width: 100%; max-width: 520px; display: flex; gap: 6px; justify-content: space-between; align-items: center; flex-shrink: 0; padding-bottom: 4px; }
+.ctrl-btn { flex: 1; min-height: 52px; padding: 6px 4px; border-radius: 14px; font-size: clamp(15px, calc(17px * var(--font-scale)), 21px); font-weight: 800; }
+.ctrl-hint { background: #E9C46A; color: #2C1E16; }
+
+.settings-box { width: min(94vw, 420px); flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 10px; min-height: 0; }
+.set-row { background: var(--panel); border: 2px solid var(--accent-soft); border-radius: 14px; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: clamp(17px, calc(18px * var(--font-scale)), 22px); font-weight: 700; }
+.set-row select { font-size: clamp(15px, calc(16px * var(--font-scale)), 20px); font-weight: 700; padding: 8px 10px; border-radius: 10px; border: 2px solid var(--accent); background: #fff; color: var(--text); max-width: 52%; }
+.big-check { width: 34px; height: 34px; accent-color: var(--btn); }
+
+.level-win { position: fixed; inset: 0; background: rgba(44, 30, 22, 0.62); display: flex; align-items: center; justify-content: center; z-index: 500; opacity: 0; pointer-events: none; transition: opacity 0.25s; }
+.level-win.show { opacity: 1; pointer-events: auto; }
+.win-card { background: var(--bg); border-radius: 22px; padding: 24px 32px; text-align: center; transform: scale(0.75); transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); box-shadow: 0 12px 32px rgba(0,0,0,0.35); }
+.level-win.show .win-card { transform: scale(1); }
+.win-star { font-size: 54px; color: #E9B949; }
+.win-text { font-size: clamp(20px, calc(22px * var(--font-scale)), 28px); font-weight: 800; margin-top: 8px; }
+.win-bonus { font-size: clamp(16px, 18px, 22px); color: var(--ok); font-weight: 800; margin-top: 6px; }
+
+#toast { position: fixed; left: 50%; bottom: 16%; transform: translate(-50%, 20px); background: var(--btn); color: #fff; padding: 12px 20px; border-radius: 14px; font-size: clamp(16px, calc(18px * var(--font-scale)), 22px); font-weight: 800; opacity: 0; pointer-events: none; transition: opacity 0.25s, transform 0.25s; z-index: 900; max-width: 90vw; text-align: center; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div id="screen-home" class="screen active">
+    <div class="home-wrap">
+      <div class="home-title">Слова из букв</div>
+      <div class="home-sub" id="level-label">Уровень 1</div>
+      <button id="btn-play" class="btn btn-primary btn-home">ИГРАТЬ</button>
+      <button id="btn-settings" class="btn btn-secondary btn-home">⚙ Настройки</button>
+    </div>
+  </div>
+
+  <div id="screen-game" class="screen">
+    <div class="top-bar">
+      <button id="btn-back-home" class="top-btn">← Меню</button>
+      <div class="top-pill" id="game-level-label">Ур. 1</div>
+      <div class="top-pill" id="hints-count">💡 5</div>
+    </div>
+    <div id="targets"></div>
+    <div id="current-word"></div>
+    <div id="circle-area"><div id="circle-wrap"><div class="wheel-ring"></div></div></div>
+    <div class="game-controls">
+      <button id="btn-check" class="btn btn-primary ctrl-btn">ПРОВЕРИТЬ</button>
+      <button id="btn-clear" class="btn btn-danger ctrl-btn">СТЕРЕТЬ</button>
+      <button id="btn-hint" class="btn ctrl-hint ctrl-btn">💡 Подсказка</button>
+    </div>
+  </div>
+
+  <div id="screen-settings" class="screen">
+    <div class="home-title" style="margin: 6px 0 2px; font-size: clamp(24px, 28px, 36px);">Настройки</div>
+    <div class="settings-box">
+      <div class="set-row"><span>Размер текста</span><select id="font-scale"><option value="1">Обычный</option><option value="1.15">Крупный</option><option value="1.3">Очень крупный</option></select></div>
+      <div class="set-row"><span>Звуки</span><input type="checkbox" id="sound-toggle" class="big-check" checked></div>
+      <div class="set-row"><span>Вибрация</span><input type="checkbox" id="vibration-toggle" class="big-check" checked></div>
+      <button id="btn-test-sound" class="btn btn-secondary btn-home" style="width:100%;">Проверить звук</button>
+      <button id="btn-back-settings" class="btn btn-primary btn-home" style="width:100%;">Назад</button>
+    </div>
+  </div>
+
+  <div id="level-win" class="level-win">
+    <div class="win-card">
+      <div class="win-star">★</div>
+      <div class="win-text">Уровень пройден!</div>
+      <div class="win-bonus">+2 подсказки</div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var STORAGE_KEY = "word_game_final_v1";
+  var SAVED_LEVEL_KEY = "word_game_saved_level_final_v1";
+
+  var WORDS_RAW = [
+    "дом","кот","лес","сад","мир","сон","нос","рот","лук","суп","сыр","чай","мед","шар","мяч","дуб","рак","мак","сок",
+    "ухо","эхо","оса","кора","нора","пора","гора","река","роса","коса","лиса","коза","сова","мука","рука","щека",
+    "бок","бык","век","вес","вид","воз","вол","вор","газ","год","гол","гон","гриб","гром","груз","дар","дочь","дух",
+    "дым","жар","жир","жук","зал","звон","знак","зонт","зуб","ива","кит","код","кол","ком","кон","кран","крот","круг",
+    "куб","лад","лак","лев","лед","лен","лист","лоб","лом","луг","луч","люк","маг","май","мат","мех","меч","миг","мост",
+    "мул","муж","низ","нож","ноль","пар","пень","пир","плод","плот","пол","пот","пруд","прут","путь","рай","рис","рог",
+    "род","рой","ряд","свет","скат","скот","след","слог","слон","слух","смех","снег","сор","спор","срок","стан","стих",
+    "стог","стол","стон","суд","сук","счет","сын","таз","тень","ток","том","тон","торт","труд","тыл","узел","фен","флаг",
+    "флот","фон","хлеб","ход","холм","хор","храм","цвет","цех","час","чек","шаг","шов","шум","щит","юг","яма","ящик",
+    "окно","дверь","утро","вечер","зима","весна","лето","осень","вода","огонь","небо","луна","звезда","море","озеро",
+    "поле","трава","ягода","рыба","птица","мышь","заяц","волк","конь","коза","овца","утка","гусь","книга","ручка",
+    "слова","число","время","месяц","неделя","друг","семья","мама","папа","дочь","брат","город","село","улица","крыша",
+    "стена","потолок","дождь","ветер","туча","берег","волна","песок","тропа","машина","поезд","лодка","сани","ключ",
+    "замок","забор","ворота","печь","подушка","одеяло","ковер","шкаф","полка","чашка","ложка","вилка","тарелка",
+    "стакан","банка","ведро","корзина","мешок","сумка","зонт","шапка","шарф","куртка","пальто","платье","брюки",
+    "носки","обувь","сапоги","тапки","платок","ремень","карман","рукав","спина","живот","плечо","колено","локоть",
+    "палец","ладонь","волосы","борода","бровь","язык","зубы","губы","шея","горло","сердце","кровь","кость","кожа",
+    "отдых","работа","дело","труд","игра","песня","танец","музыка","сказка","ответ","вопрос","правда","ложь",
+    "радость","печаль","страх","любовь","дружба","надежда","вера","мечта","цель","выбор","совет","помощь","успех",
+    "победа","награда","медаль","кубок","грамота","картина","рамка","альбом","дневник","список","план","карта",
+    "глобус","компас","часы","календарь","зеркало","мыло","щетка","краска","клей","картон","нитка","иголка","кнопка",
+    "линейка","кисть","топор","лопата","грабли","серп","лейка","метла","веник","тряпка","губка","таз","бочка","бидон",
+    "кувшин","блюдо","скатерть","балкон","лестница","порог","коридор","комната","кухня","ванная","туалет","спальня",
+    "кабинет","чердак","подвал","гараж","сарай","баня","двор","огород","клумба","грядка","теплица","калитка","дорожка",
+    "мостик","качели","беседка","скамейка","столб","орех","олень","обед","огурец","осина","остров","отец","ошибка",
+    "голова","солнце","дерево","цветок","собака","кошка","корова","курица","тетрадь","бумага","письмо","буква","минута",
+    "праздник","подарок","сестра","молния","радуга","облако","камень","дорога","самолет","корабль","велосипед",
+    "крыльцо","колодец","кровать","кастрюля","чайник","бутылка","портфель","варежки","перчатки","рубашка","пуговица",
+    "ноготь","история","загадка","смелость","доброта","забота","верность","поддержка","открытка","заметка","будильник",
+    "расческа","полотенце","порошок","булавка","скрепка","пластилин","фольга","веревка","проволока","молоток","корыто",
+    "графин","салфетка","простыня","матрас","занавеска","штора","форточка","ступенька","прихожая","кладовка",
+    "скважина","тропинка","песочница","основа","остаток","ошейник","окунь","опора","опрос","осада","бабушка","дедушка",
+    "деревня","береза","рябина","калина","малина","смородина","клубника","земляника","морковка","капуста","картошка",
+    "помидор","яблоко","груша","слива","вишня","персик","абрикос","лимон","апельсин","арбуз","дыня","тыква","кабачок",
+    "горошек","фасоль","петрушка","укроп","редиска","свекла","репка","луковица","чеснок","перец","сахарница","хлебница",
+    "кофточка","платочек","варежка","перчатка","сапожки","тапочки","ботинок","курточка","зеркальце","щеточка",
+    "мыльница","чашечка","ложечка","сковорода","чайничек","стаканчик","бутылочка","баночка","корзинка","сумочка",
+    "кошелек","зонтик","телефон","радиола","телевизор","холодильник","пылесос","утюжок","микроволновка","стиралка",
+    "вентилятор","будильник","картинка","фотография","открыточка","книжечка","тетрадочка","ручечка","карандашик",
+    "линеечка","красочка","кисточка","бумажечка","конвертик","марочка","письмецо","посылочка","подарочек","гостинец",
+    "варенье","печенье","пирожок","блинчики","оладьи","пирожное","тортик","конфетка","шоколадка","пряничек","булочка",
+    "хлебушек","молочко","сметанка","творожок","маслице","сырочек","колбаска","котлетка","тефтелька","пельмени",
+    "борщик","супик","кашка","макароны","огурчик","помидорчик","салатик","винегрет","компотик","киселек","морсик",
+    "квасок","чаечек","кофеек","молоко","сливки","кефирчик","ряженка","йогурт","водичка","родничок","реченька",
+    "озерцо","прудик","волны","бережок","песочек","камушки","ракушки","лодочка","кораблик","плотик","дороженька",
+    "полянка","лесочек","березняк","рощица","садок","огородик","грядочка","клумбочка","цветочек","травушка","листочек",
+    "ягодка","грибочек","орешек","шишечка","солнышко","звездочка","облачко","дождичек","снежочек","ветерок","зорька",
+    "утречко","вечерок","ноченька","денечек","неделька","годик","зимушка"
+  ];
+
+  var state = {
+    level: 1,
+    hints: 5,
+    soundEnabled: true,
+    vibrationEnabled: true,
+    fontScale: 1
+  };
+
+  var allLevels = [];
+  var currentLevel = null;
+  var savedLevelData = null;
+  var foundWords = [];
+  var hintRevealed = {};
+  var currentWord = "";
+  var usedIndices = [];
+  var isDragging = false;
+  var movedWhileDragging = false;
+  var lastIndex = -1;
+
+  function loadState() {
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        for (var k in parsed) if (parsed.hasOwnProperty(k)) state[k] = parsed[k];
+      }
+    } catch (e) {}
+    try {
+      var savedRaw = localStorage.getItem(SAVED_LEVEL_KEY);
+      if (savedRaw) savedLevelData = JSON.parse(savedRaw);
+    } catch (e) { savedLevelData = null; }
+    if (savedLevelData && savedLevelData.level !== state.level) savedLevelData = null;
+    applySettings();
+  }
+
+  function saveState() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  function saveCurrentGame() {
+    if (!currentLevel) return;
+    if (foundWords.length >= currentLevel.words.length) return;
+    savedLevelData = {
+      level: state.level,
+      letters: currentLevel.letters.slice(),
+      words: currentLevel.words.slice(),
+      foundWords: foundWords.slice(),
+      hintRevealed: Object.assign({}, hintRevealed),
+      currentWord: currentWord,
+      usedIndices: usedIndices.slice()
+    };
+    try { localStorage.setItem(SAVED_LEVEL_KEY, JSON.stringify(savedLevelData)); } catch (e) {}
+  }
+
+  function clearSavedGame() {
+    savedLevelData = null;
+    try { localStorage.removeItem(SAVED_LEVEL_KEY); } catch (e) {}
+  }
+
+  function norm(w) { return w.toLowerCase().replace(/ё/g, "е"); }
+  function countMap(arr) {
+    var m = {};
+    for (var i = 0; i < arr.length; i++) m[arr[i]] = (m[arr[i]] || 0) + 1;
+    return m;
+  }
+  function canBuild(word, counts) {
+    var need = {};
+    for (var i = 0; i < word.length; i++) {
+      var c = word[i];
+      need[c] = (need[c] || 0) + 1;
+      if (!counts[c] || need[c] > counts[c]) return false;
+    }
+    return true;
+  }
+  function seedShuffle(arr, seed) {
+    var a = arr.slice();
+    var s = seed || 1;
+    for (var i = a.length - 1; i > 0; i--) {
+      s = (s * 9301 + 49297) % 233280;
+      var r = s / 233280;
+      var j = Math.floor(r * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  function buildAllLevels() {
+    var unique = {};
+    var words = [];
+    for (var i = 0; i < WORDS_RAW.length; i++) {
+      var w = norm(WORDS_RAW[i]);
+      if (w.length >= 3 && w.length <= 7 && !unique[w]) {
+        unique[w] = true;
+        words.push(w);
+      }
+    }
+    var buckets = { 3: [], 4: [], 5: [], 6: [], 7: [] };
+    for (var i = 0; i < words.length; i++) {
+      var len = words[i].length;
+      if (len >= 3 && len <= 7) buckets[len].push(words[i]);
+    }
+    function makeFromBase(base, maxTargets, seed) {
+      var letters = base.split("");
+      var counts = countMap(letters);
+      var fit = [];
+      for (var i = 0; i < words.length; i++) {
+        var w = words[i];
+        if (w.length <= base.length && canBuild(w, counts)) fit.push(w);
+      }
+      if (fit.length < 2) return null;
+      fit.sort(function (a, b) { return a.length - b.length || (a < b ? -1 : 1); });
+      var chosen = [];
+      for (var i = 0; i < fit.length && chosen.length < maxTargets; i++) {
+        if (chosen.indexOf(fit[i]) === -1) chosen.push(fit[i]);
+      }
+      if (chosen.indexOf(base) === -1) {
+        chosen.pop();
+        chosen.push(base);
+      }
+      chosen.sort(function (a, b) { return a.length - b.length || (a < b ? -1 : 1); });
+      return { letters: seedShuffle(letters, seed), words: chosen };
+    }
+    var levels = [];
+    var usedBases = {};
+    var seedCounter = 1001;
+    function addPool(pool, maxTargets, limit) {
+      var added = 0;
+      var arr = seedShuffle(pool, seedCounter++);
+      for (var i = 0; i < arr.length && added < limit; i++) {
+        var base = arr[i];
+        if (usedBases[base]) continue;
+        seedCounter++;
+        var lv = makeFromBase(base, maxTargets, seedCounter);
+        if (!lv) continue;
+        usedBases[base] = true;
+        levels.push(lv);
+        added++;
+      }
+    }
+    addPool(buckets[3].concat(buckets[4]), 2, 15);
+    addPool(buckets[4], 3, 20);
+    addPool(buckets[5], 3, 35);
+    addPool(buckets[6], 4, 60);
+    addPool(buckets[7], 4, 60);
+
+    var baseCount = levels.length;
+    var idx = 0;
+    while (levels.length < 3000 && baseCount > 0) {
+      var src = levels[idx % baseCount];
+      idx++;
+      levels.push({ letters: seedShuffle(src.letters, 50000 + idx), words: src.words.slice() });
+    }
+    return levels;
+  }
+
+  var audioCtx = null;
+  function unlockAudio() {
+    if (!audioCtx) {
+      try {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      } catch (e) {}
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      try { audioCtx.resume(); } catch (e) {}
+    }
+  }
+  function tone(freq, dur, type) {
+    if (!state.soundEnabled) return;
+    unlockAudio();
+    if (!audioCtx) return;
+    try {
+      var osc = audioCtx.createOscillator();
+      var gain = audioCtx.createGain();
+      osc.type = type || "sine";
+      osc.frequency.setValueAtTime(freq || 440, audioCtx.currentTime);
+      gain.gain.setValueAtTime(0.14, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + (dur || 0.15));
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + (dur || 0.15) + 0.04);
+    } catch (e) {}
+  }
+  function vib(ms) {
+    if (!state.vibrationEnabled) return;
+    if (navigator.vibrate) {
+      try { navigator.vibrate(ms || 20); } catch (e) {}
+    }
+  }
+
+  var toastTimer = null;
+  function showToast(msg, bg) {
+    var t = document.getElementById("toast");
+    t.textContent = msg;
+    t.style.background = bg || "#6B4226";
+    t.classList.add("show");
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove("show"); }, 1800);
+  }
+
+  function showScreen(id) {
+    if (id !== "screen-game" && document.getElementById("screen-game").classList.contains("active")) {
+      saveCurrentGame();
+    }
+    var list = document.querySelectorAll(".screen");
+    for (var i = 0; i < list.length; i++) list[i].classList.remove("active");
+    var el = document.getElementById(id);
+    if (el) el.classList.add("active");
+    if (id === "screen-game") requestAnimationFrame(layoutAndRenderWheel);
+  }
+
+  function applySettings() {
+    document.documentElement.style.setProperty("--font-scale", String(state.fontScale));
+    var fs = document.getElementById("font-scale");
+    var st = document.getElementById("sound-toggle");
+    var vt = document.getElementById("vibration-toggle");
+    if (fs) fs.value = String(state.fontScale);
+    if (st) st.checked = !!state.soundEnabled;
+    if (vt) vt.checked = !!state.vibrationEnabled;
+  }
+
+  function updateHome() {
+    var el = document.getElementById("level-label");
+    if (el) {
+      var txt = "Уровень " + state.level;
+      if (savedLevelData && savedLevelData.level === state.level &&
+          savedLevelData.foundWords && savedLevelData.foundWords.length > 0) {
+        txt += " (продолжить)";
+      }
+      el.textContent = txt;
+    }
+  }
+
+  function updateHintsUI() {
+    var el = document.getElementById("hints-count");
+    if (el) el.textContent = "💡 " + state.hints;
+  }
+
+  function startLevel(levelNum) {
+    if (!allLevels.length) return;
+    var idx = (levelNum - 1) % allLevels.length;
+    if (idx < 0) idx = 0;
+    var base = allLevels[idx];
+
+    if (savedLevelData && savedLevelData.level === levelNum &&
+        savedLevelData.foundWords && savedLevelData.foundWords.length < savedLevelData.words.length) {
+      currentLevel = { letters: savedLevelData.letters.slice(), words: savedLevelData.words.slice() };
+      foundWords = savedLevelData.foundWords.slice();
+      hintRevealed = Object.assign({}, savedLevelData.hintRevealed);
+      currentWord = savedLevelData.currentWord || "";
+      usedIndices = savedLevelData.usedIndices ? savedLevelData.usedIndices.slice() : [];
+    } else {
+      currentLevel = { letters: base.letters.slice(), words: base.words.slice() };
+      foundWords = [];
+      hintRevealed = {};
+      currentWord = "";
+      usedIndices = [];
+      clearSavedGame();
+    }
+
+    isDragging = false;
+    movedWhileDragging = false;
+    lastIndex = -1;
+
+    document.getElementById("game-level-label").textContent = "Ур. " + levelNum;
+    updateHintsUI();
+    renderTargets();
+    renderCurrentWord();
+    showScreen("screen-game");
+    saveCurrentGame();
+  }
+
+  function renderTargets() {
+    var box = document.getElementById("targets");
+    box.innerHTML = "";
+    for (var i = 0; i < currentLevel.words.length; i++) {
+      var w = currentLevel.words[i];
+      var row = document.createElement("div");
+      row.className = "target-row";
+      var isFound = foundWords.indexOf(w) !== -1;
+      var hinted = hintRevealed[w] || 0;
+      for (var j = 0; j < w.length; j++) {
+        var s = document.createElement("div");
+        s.className = "slot";
+        if (isFound) {
+          s.textContent = w[j].toUpperCase();
+          s.className += " filled";
+        } else if (j < hinted) {
+          s.textContent = w[j].toUpperCase();
+          s.className += " hint-open";
+        }
+        row.appendChild(s);
+      }
+      box.appendChild(row);
+    }
+  }
+
+  function renderCurrentWord() {
+    var box = document.getElementById("current-word");
+    box.textContent = currentWord ? currentWord.toUpperCase() : "";
+  }
+
+  function layoutAndRenderWheel() {
+    if (!currentLevel) return;
+    var screenGame = document.getElementById("screen-game");
+    var screenH = screenGame.clientHeight || window.innerHeight;
+    var vw = window.innerWidth;
+    var rows = currentLevel.words.length;
+    var maxLen = 0;
+    for (var i = 0; i < currentLevel.words.length; i++) {
+      if (currentLevel.words[i].length > maxLen) maxLen = currentLevel.words[i].length;
+    }
+    var reserved = 190;
+    var free = Math.max(180, screenH - reserved);
+    var targetsBudget = Math.min(free * 0.38, rows * 54);
+    var wheelBudget = Math.max(140, free - targetsBudget);
+
+    var slotByHeight = Math.floor((targetsBudget / rows) - 8);
+    var slotByWidth = Math.floor((vw - 40) / (maxLen + 0.6)) - 6;
+    var slotSize = Math.max(22, Math.min(48, slotByHeight, slotByWidth));
+    var slotFont = Math.max(14, Math.round(slotSize * 0.56));
+
+    document.documentElement.style.setProperty("--slot-size", slotSize + "px");
+    document.documentElement.style.setProperty("--slot-font", slotFont + "px");
+
+    var wheelSize = Math.min(vw - 44, wheelBudget - 6, 340);
+    if (wheelSize < 150) wheelSize = 150;
+
+    var n = currentLevel.letters.length;
+    var letterSize = Math.floor(wheelSize * (n <= 4 ? 0.25 : n <= 5 ? 0.22 : 0.19));
+    letterSize = Math.max(40, Math.min(70, letterSize));
+    var letterFont = Math.max(18, Math.round(letterSize * 0.45));
+
+    document.documentElement.style.setProperty("--wheel-size", wheelSize + "px");
+    document.documentElement.style.setProperty("--letter-size", letterSize + "px");
+    document.documentElement.style.setProperty("--letter-font", letterFont + "px");
+
+    var wrap = document.getElementById("circle-wrap");
+    wrap.innerHTML = '<div class="wheel-ring"></div>';
+    var radius = wheelSize / 2 - letterSize / 2 - 2;
+    var cx = wheelSize / 2;
+    var cy = wheelSize / 2;
+
+    for (var i = 0; i < n; i++) {
+      var angle = (2 * Math.PI * i) / n - Math.PI / 2;
+      var x = cx + radius * Math.cos(angle);
+      var y = cy + radius * Math.sin(angle);
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "letter-btn";
+      btn.textContent = currentLevel.letters[i].toUpperCase();
+      btn.setAttribute("data-index", String(i));
+      btn.style.left = x + "px";
+      btn.style.top = y + "px";
+      if (usedIndices.indexOf(i) !== -1) btn.classList.add("used");
+
+      (function (idx) {
+        btn.addEventListener("pointerdown", function (ev) {
+          ev.preventDefault();
+          unlockAudio();
+          beginDrag(ev, idx);
+        });
+      })(i);
+      wrap.appendChild(btn);
+    }
+  }
+
+  function beginDrag(ev, idx) {
+    isDragging = true;
+    movedWhileDragging = false;
+    lastIndex = idx;
+    applyIndexInteraction(idx);
+    window.addEventListener("pointermove", onPointerMove, { passive: false });
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
+  }
+
+  function findButtonFromPoint(clientX, clientY) {
+    var el = document.elementFromPoint(clientX, clientY);
+    while (el && el !== document.body) {
+      if (el.classList && el.classList.contains("letter-btn")) return el;
+      el = el.parentNode;
+    }
+    return null;
+  }
+
+  function onPointerMove(ev) {
+    if (!isDragging) return;
+    ev.preventDefault();
+    var btn = findButtonFromPoint(ev.clientX, ev.clientY);
+    if (!btn) return;
+    var idx = parseInt(btn.getAttribute("data-index"), 10);
+    if (isNaN(idx) || idx === lastIndex) return;
+    movedWhileDragging = true;
+    lastIndex = idx;
+    applyIndexInteraction(idx);
+  }
+
+  function onPointerUp() {
+    if (!isDragging) return;
+    isDragging = false;
+    window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointerup", onPointerUp);
+    window.removeEventListener("pointercancel", onPointerUp);
+    if (movedWhileDragging && currentWord.length >= 3) checkWord();
+  }
+
+  function applyIndexInteraction(idx) {
+    var existing = usedIndices.indexOf(idx);
+    if (existing !== -1) {
+      var removed = usedIndices.splice(existing + 1);
+      for (var i = 0; i < removed.length; i++) markButton(removed[i], false);
+      rebuildWord();
+      tone(360, 0.06);
+      vib(8);
+    } else {
+      usedIndices.push(idx);
+      markButton(idx, true);
+      currentWord += currentLevel.letters[idx];
+      renderCurrentWord();
+      tone(540, 0.07);
+      vib(12);
+    }
+  }
+
+  function markButton(idx, on) {
+    var wrap = document.getElementById("circle-wrap");
+    if (!wrap) return;
+    var btns = wrap.querySelectorAll(".letter-btn");
+    for (var i = 0; i < btns.length; i++) {
+      if (parseInt(btns[i].getAttribute("data-index"), 10) === idx) {
+        if (on) btns[i].classList.add("used");
+        else btns[i].classList.remove("used");
+      }
+    }
+  }
+
+  function rebuildWord() {
+    currentWord = "";
+    for (var i = 0; i < usedIndices.length; i++) currentWord += currentLevel.letters[usedIndices[i]];
+    renderCurrentWord();
+  }
+
+  function clearWord() {
+    currentWord = "";
+    usedIndices = [];
+    var wrap = document.getElementById("circle-wrap");
+    if (wrap) {
+      var btns = wrap.querySelectorAll(".letter-btn.used");
+      for (var i = 0; i < btns.length; i++) btns[i].classList.remove("used");
+    }
+    renderCurrentWord();
+    saveCurrentGame();
+  }
+
+  function checkWord() {
+    if (!currentWord) return;
+    var w = norm(currentWord);
+    if (foundWords.indexOf(w) !== -1) {
+      showToast("Это слово уже отгадано", "#8B5A2B");
+      tone(400, 0.12);
+      return;
+    }
+    if (currentLevel.words.indexOf(w) !== -1) {
+      foundWords.push(w);
+      state.hints += 1;
+      saveState();
+      updateHintsUI();
+      saveCurrentGame();
+      var box = document.getElementById("current-word");
+      box.classList.remove("shake");
+      box.classList.add("correct");
+      tone(760, 0.15);
+      setTimeout(function () { tone(960, 0.2); }, 110);
+      vib(30);
+      setTimeout(function () {
+        box.classList.remove("correct");
+        clearWord();
+        renderTargets();
+        if (foundWords.length === currentLevel.words.length) levelComplete();
+      }, 320);
+    } else {
+      var box2 = document.getElementById("current-word");
+      box2.classList.remove("correct");
+      box2.classList.add("shake");
+      showToast("Такого слова нет", "#C0503A");
+      tone(210, 0.25, "triangle");
+      vib(60);
+      setTimeout(function () {
+        box2.classList.remove("shake");
+        clearWord();
+      }, 650);
+    }
+  }
+
+  function levelComplete() {
+    clearSavedGame();
+    state.hints += 2;
+    saveState();
+    updateHintsUI();
+    tone(1150, 0.22);
+    setTimeout(function () { tone(1400, 0.28); }, 140);
+    vib(45);
+
+    var overlay = document.getElementById("level-win");
+    overlay.classList.add("show");
+    setTimeout(function () {
+      overlay.classList.remove("show");
+      state.level += 1;
+      saveState();
+      updateHome();
+      startLevel(state.level);
+    }, 1400);
+  }
+
+  function useHint() {
+    if (!currentLevel) return;
+    if (state.hints <= 0) {
+      showToast("Подсказки закончились", "#C0503A");
+      tone(220, 0.15);
+      return;
+    }
+    var target = null;
+    var openNow = 0;
+    for (var i = 0; i < currentLevel.words.length; i++) {
+      var w = currentLevel.words[i];
+      if (foundWords.indexOf(w) === -1) {
+        var opened = hintRevealed[w] || 0;
+        if (opened < w.length) {
+          target = w;
+          openNow = opened;
+          break;
+        }
+      }
+    }
+    if (!target) {
+      showToast("Все буквы уже открыты", "#4C7A42");
+      return;
+    }
+    var nextCount = openNow + 1;
+    hintRevealed[target] = nextCount;
+    var letter = target[nextCount - 1].toUpperCase();
+    state.hints -= 1;
+    saveState();
+    updateHintsUI();
+    renderTargets();
+    saveCurrentGame();
+    tone(680, 0.16);
+    vib(15);
+    showToast("Открыта буква «" + letter + "»", "#4C7A42");
+  }
+
+  function init() {
+    loadState();
+    allLevels = buildAllLevels();
+    updateHome();
+    updateHintsUI();
+
+    window.addEventListener("resize", function () {
+      if (document.getElementById("screen-game").classList.contains("active")) layoutAndRenderWheel();
+    });
+    window.addEventListener("pagehide", function () { saveCurrentGame(); saveState(); });
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) { saveCurrentGame(); saveState(); }
+    });
+
+    var unlockOnce = function () {
+      unlockAudio();
+      document.removeEventListener("pointerdown", unlockOnce);
+      document.removeEventListener("touchstart", unlockOnce);
+    };
+    document.addEventListener("pointerdown", unlockOnce);
+    document.addEventListener("touchstart", unlockOnce);
+
+    document.getElementById("btn-play").addEventListener("click", function () {
+      unlockAudio(); tone(660, 0.12); startLevel(state.level);
+    });
+    document.getElementById("btn-settings").addEventListener("click", function () {
+      tone(600, 0.08); showScreen("screen-settings");
+    });
+    document.getElementById("btn-back-home").addEventListener("click", function () {
+      tone(400, 0.08); showScreen("screen-home"); updateHome();
+    });
+    document.getElementById("btn-back-settings").addEventListener("click", function () {
+      tone(400, 0.08); showScreen("screen-home"); updateHome();
+    });
+    document.getElementById("btn-check").addEventListener("click", function () { unlockAudio(); checkWord(); });
+    document.getElementById("btn-clear").addEventListener("click", function () { tone(320, 0.08); clearWord(); });
+    document.getElementById("btn-hint").addEventListener("click", function () { unlockAudio(); useHint(); });
+
+    document.getElementById("btn-test-sound").addEventListener("click", function () {
+      state.soundEnabled = true;
+      document.getElementById("sound-toggle").checked = true;
+      saveState();
+      unlockAudio();
+      tone(660, 0.14);
+      setTimeout(function () { tone(880, 0.16); }, 150);
+      setTimeout(function () { tone(1100, 0.2); }, 310);
+      showToast("Звук включён", "#4C7A42");
+    });
+
+    document.getElementById("font-scale").addEventListener("change", function (e) {
+      state.fontScale = parseFloat(e.target.value) || 1;
+      applySettings(); saveState();
+      if (document.getElementById("screen-game").classList.contains("active")) layoutAndRenderWheel();
+    });
+    document.getElementById("sound-toggle").addEventListener("change", function (e) {
+      state.soundEnabled = !!e.target.checked; saveState();
+      if (state.soundEnabled) { unlockAudio(); tone(660, 0.14); }
+    });
+    document.getElementById("vibration-toggle").addEventListener("change", function (e) {
+      state.vibrationEnabled = !!e.target.checked; saveState();
+      if (state.vibrationEnabled) vib(35);
+    });
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+})();
+</script>
+</body>
+</html>
