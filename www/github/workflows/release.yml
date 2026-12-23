@@ -1,0 +1,153 @@
+name: Android Release Build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check www/index.html
+        run: |
+          if [ ! -f www/index.html ]; then
+            echo "ОШИБКА: нет файла www/index.html"
+            exit 1
+          fi
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+
+      - name: Create Capacitor files
+        run: |
+          cat << 'EOF_PKG' > package.json
+          {
+            "name": "word-game",
+            "version": "1.0.0",
+            "private": true,
+            "dependencies": {
+              "@capacitor/core": "^7.0.0",
+              "@capacitor/android": "^7.0.0",
+              "@capacitor/cli": "^7.0.0"
+            }
+          }
+          EOF_PKG
+
+          cat << 'EOF_CAP' > capacitor.config.json
+          {
+            "appId": "ru.dimkalkin.wordgame",
+            "appName": "Слова из букв",
+            "webDir": "www"
+          }
+          EOF_CAP
+
+      - name: Install Capacitor and create Android project
+        run: |
+          npm install
+          npx cap add android || true
+          npx cap sync android
+
+      - name: Patch Android project
+        run: |
+          python3 - << 'PY'
+          import os, re
+
+          root = os.getcwd()
+          android = os.path.join(root, "android")
+          app_gradle = os.path.join(android, "app", "build.gradle")
+          vars_gradle = os.path.join(android, "variables.gradle")
+          manifest = os.path.join(android, "app", "src", "main", "AndroidManifest.xml")
+
+          with open(vars_gradle, "r", encoding="utf-8") as f:
+              v = f.read()
+          v = re.sub(r"minSdkVersion\s*=\s*\d+", "minSdkVersion = 24", v)
+          v = re.sub(r"compileSdkVersion\s*=\s*\d+", "compileSdkVersion = 35", v)
+          v = re.sub(r"targetSdkVersion\s*=\s*\d+", "targetSdkVersion = 35", v)
+          with open(vars_gradle, "w", encoding="utf-8") as f:
+              f.write(v)
+
+          with open(app_gradle, "r", encoding="utf-8") as f:
+              ag = f.read()
+          ag = re.sub(r'namespace\s+"[^"]+"', 'namespace "ru.dimkalkin.wordgame"', ag)
+          ag = re.sub(r'applicationId\s+"[^"]+"', 'applicationId "ru.dimkalkin.wordgame"', ag)
+          if "signingConfigs" not in ag:
+              signing = '''signingConfigs {
+              release {
+                  storeFile file("release.keystore")
+                  storePassword "wordgame123"
+                  keyAlias "wordgame"
+                  keyPassword "wordgame123"
+              }
+          }
+          defaultConfig {'''
+              ag = ag.replace("defaultConfig {", signing, 1)
+              ag = re.sub(r"(buildTypes\s*\{\s*release\s*\{)", r"\1\n            signingConfig signingConfigs.release", ag, count=1)
+          ag = re.sub(r"versionCode\s+\d+", "versionCode 1", ag)
+          ag = re.sub(r"versionName\s+\"[^\"]+\"", 'versionName "1.0"', ag)
+          with open(app_gradle, "w", encoding="utf-8") as f:
+              f.write(ag)
+
+          with open(manifest, "r", encoding="utf-8") as f:
+              m = f.read()
+          if "android.permission.VIBRATE" not in m:
+              m = m.replace("<application", '<uses-permission android:name="android.permission.VIBRATE" />\n    <application', 1)
+          with open(manifest, "w", encoding="utf-8") as f:
+              f.write(m)
+
+          print("PATCH OK")
+          PY
+
+      - name: Create release keystore
+        run: |
+          cd android/app
+          if [ ! -f release.keystore ]; then
+            keytool -genkeypair -v -keystore release.keystore -alias wordgame \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass wordgame123 -keypass wordgame123 \
+              -dname "CN=WordGame, O=WordGame, C=RU"
+          fi
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+      - name: Build AAB
+        working-directory: android
+        run: |
+          ./gradlew bundleRelease
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: wordgame-apk
+          path: android/app/build/outputs/apk/release/*.apk
+
+      - name: Upload AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: wordgame-aab
+          path: android/app/build/outputs/bundle/release/*.aab
+
+      - name: Upload keystore
+        uses: actions/upload-artifact@v4
+        with:
+          name: wordgame-keystore
+          path: android/app/release.keystore
