@@ -1,0 +1,752 @@
+name: Android APK Build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Create all project files
+        run: |
+          mkdir -p www scripts .github/templates
+
+          cat << 'EOF_PKG' > package.json
+          {
+            "name": "word-game",
+            "version": "1.0.0",
+            "private": true,
+            "dependencies": {
+              "@capacitor/core": "^7.1.1",
+              "@capacitor/android": "^7.1.1",
+              "@capacitor/cli": "^7.1.1"
+            }
+          }
+          EOF_PKG
+
+          cat << 'EOF_CAP' > capacitor.config.json
+          {
+            "appId": "ru.dimkalkin.wordgame",
+            "appName": "Слова из букв",
+            "webDir": "www",
+            "android": {
+              "allowMixedContent": true
+            }
+          }
+          EOF_CAP
+
+          cat << 'EOF_HTML' > www/index.html
+          <!DOCTYPE html>
+          <html lang="ru">
+          <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+            <title>Слова из букв</title>
+            <link rel="stylesheet" href="style.css">
+          </head>
+          <body>
+          <div id="app">
+            <div id="screen-home" class="screen active">
+              <h1>Слова из букв</h1>
+              <p id="level-label">Уровень 1</p>
+              <button id="btn-play" class="btn-primary">ИГРАТЬ</button>
+              <button id="btn-shop" class="btn-secondary">Магазин / Без рекламы</button>
+              <button id="btn-settings" class="btn-icon" aria-label="Настройки">⚙️</button>
+            </div>
+
+            <div id="screen-game" class="screen">
+              <div class="game-header">
+                <button id="btn-back-home" class="btn-icon">←</button>
+                <span id="game-level-label">Уровень 1</span>
+                <span id="hints-count">Подсказки: 0</span>
+              </div>
+              <div id="word-slots" class="word-slots"></div>
+              <div id="letters-circle" class="letters-circle"></div>
+              <div id="found-words" class="found-words"></div>
+              <button id="btn-hint" class="btn-secondary">Подсказка (открыть букву)</button>
+              <button id="btn-rewarded" class="btn-secondary">Реклама: +2 подсказки</button>
+            </div>
+
+            <div id="screen-settings" class="screen">
+              <h2>Настройки</h2>
+              <label>Размер текста:
+                <select id="font-scale">
+                  <option value="1">Обычный</option>
+                  <option value="1.3">Крупный</option>
+                  <option value="1.6">Очень крупный</option>
+                </select>
+              </label>
+              <label><input type="checkbox" id="sound-toggle" checked> Звуки</label>
+              <label><input type="checkbox" id="music-toggle" checked> Фоновая музыка</label>
+              <label><input type="checkbox" id="vibration-toggle" checked> Вибрация</label>
+              <button id="btn-back-settings" class="btn-primary">Назад</button>
+            </div>
+
+            <div id="screen-shop" class="screen">
+              <h2>Магазин</h2>
+              <div id="shop-items"></div>
+              <button id="btn-restore-purchases" class="btn-secondary">Восстановить покупки</button>
+              <button id="btn-back-shop" class="btn-primary">Назад</button>
+            </div>
+          </div>
+          <script src="app.js"></script>
+          </body>
+          </html>
+          EOF_HTML
+
+          cat << 'EOF_CSS' > www/style.css
+          :root {
+            --font-scale: 1;
+            --bg: #FAF3E0;
+            --text: #2C1E16;
+            --accent: #8B5A2B;
+            --accent-light: #D2B48C;
+            --btn-bg: #6B4226;
+            --btn-text: #FFFFFF;
+            --radius: 16px;
+            --gap: 12px;
+          }
+          * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+          body {
+            font-family: "Segoe UI", Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            font-size: calc(18px * var(--font-scale));
+            line-height: 1.4;
+            overflow: hidden;
+            user-select: none;
+          }
+          #app {
+            width: 100vw; height: 100vh; position: relative;
+            display: flex; flex-direction: column;
+            padding-bottom: env(safe-area-inset-bottom);
+          }
+          .screen {
+            display: none; flex-direction: column; align-items: center; justify-content: center;
+            padding: calc(16px * var(--font-scale)); flex: 1; overflow-y: auto;
+          }
+          .screen.active { display: flex; }
+          .btn-primary, .btn-secondary, .btn-icon {
+            font-size: calc(1.2rem * var(--font-scale));
+            padding: calc(14px * var(--font-scale)) calc(28px * var(--font-scale));
+            border: none; border-radius: var(--radius); cursor: pointer;
+            margin: var(--gap); min-width: 200px; text-align: center;
+          }
+          .btn-primary { background: var(--btn-bg); color: var(--btn-text); font-weight: bold; }
+          .btn-secondary { background: var(--accent-light); color: var(--text); }
+          .btn-icon { background: transparent; font-size: calc(1.8rem * var(--font-scale)); min-width: auto; padding: 8px; }
+          .game-header { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 8px; }
+          .word-slots { display: flex; gap: 8px; margin: 16px 0; min-height: 60px; flex-wrap: wrap; justify-content: center; }
+          .slot {
+            width: calc(48px * var(--font-scale)); height: calc(48px * var(--font-scale));
+            border-bottom: 3px solid var(--accent); display: flex; align-items: center; justify-content: center;
+            font-size: calc(1.5rem * var(--font-scale)); font-weight: bold;
+          }
+          .letters-circle { position: relative; width: min(70vw, 320px); height: min(70vw, 320px); margin: 16px auto; }
+          .letter-btn {
+            position: absolute; width: calc(56px * var(--font-scale)); height: calc(56px * var(--font-scale));
+            border-radius: 50%; background: var(--accent); color: #fff; border: none;
+            font-size: calc(1.4rem * var(--font-scale)); font-weight: bold;
+            display: flex; align-items: center; justify-content: center;
+            transform: translate(-50%, -50%); touch-action: none;
+          }
+          .letter-btn.used { opacity: 0.3; }
+          .found-words { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+          .found-word { background: #e0d6c8; padding: 6px 12px; border-radius: 8px; font-size: calc(1rem * var(--font-scale)); }
+          .shop-item { border: 2px solid var(--accent-light); border-radius: var(--radius); padding: 12px; margin: 8px 0; width: 100%; max-width: 420px; text-align: center; }
+          label { display: block; margin: 14px 0; font-size: calc(1.1rem * var(--font-scale)); }
+          EOF_CSS
+
+          cat << 'EOF_JS' > www/app.js
+          const STORAGE_KEY = 'word_game_state';
+          const DEFAULT_STATE = {
+            level: 1, hints: 3, adsRemoved: false,
+            soundEnabled: true, musicEnabled: true, vibrationEnabled: true,
+            fontScale: 1, foundWords: {}
+          };
+          let state = { ...DEFAULT_STATE };
+          let levels = [];
+          let currentLevelData = null;
+          let currentWord = '';
+          let activePointerId = null;
+          let usedIndices = new Set();
+          let audioCtx = null;
+          let musicOsc = null;
+
+          window.NativeBridge = {
+            showBanner: () => {}, hideBanner: () => {},
+            showRewarded: () => Promise.resolve({ rewarded: false }),
+            purchase: () => Promise.resolve({ success: false }),
+            restorePurchases: () => Promise.resolve({ purchases: [] }),
+            vibrate: (p) => { if (navigator.vibrate) navigator.vibrate(p.duration || 20); }
+          };
+          if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.NativeBridge) {
+            const p = window.Capacitor.Plugins.NativeBridge;
+            window.NativeBridge = {
+              showBanner: (args) => p.showBanner(args),
+              hideBanner: () => p.hideBanner(),
+              showRewarded: (args) => p.showRewarded(args),
+              purchase: (args) => p.purchase(args),
+              restorePurchases: () => p.restorePurchases(),
+              vibrate: (args) => p.vibrate(args)
+            };
+          }
+
+          function loadState() {
+            try {
+              const raw = localStorage.getItem(STORAGE_KEY);
+              if (raw) state = { ...DEFAULT_STATE, ...JSON.parse(raw) };
+            } catch (e) {}
+            applySettings();
+          }
+          function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+          function applySettings() {
+            document.documentElement.style.setProperty('--font-scale', state.fontScale);
+            document.getElementById('sound-toggle').checked = state.soundEnabled;
+            document.getElementById('music-toggle').checked = state.musicEnabled;
+            document.getElementById('vibration-toggle').checked = state.vibrationEnabled;
+            document.getElementById('font-scale').value = state.fontScale;
+          }
+          function ensureAudio() { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+          function playTone(freq = 440, duration = 0.12) {
+            if (!state.soundEnabled) return;
+            ensureAudio();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sine'; osc.frequency.value = freq;
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+            osc.connect(gain).connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + duration);
+          }
+          function startMusic() {
+            if (!state.musicEnabled) return;
+            ensureAudio();
+            if (musicOsc) return;
+            musicOsc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            musicOsc.type = 'sine'; musicOsc.frequency.value = 220;
+            gain.gain.value = 0.03;
+            musicOsc.connect(gain).connect(audioCtx.destination);
+            musicOsc.start();
+          }
+          function stopMusic() { if (musicOsc) { musicOsc.stop(); musicOsc = null; } }
+          function vibrate(ms = 20) { if (!state.vibrationEnabled) return; window.NativeBridge.vibrate({ duration: ms }); }
+          function showScreen(id) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+          }
+          async function loadLevels() {
+            try {
+              const res = await fetch('levels.json');
+              levels = await res.json();
+            } catch (e) { levels = []; }
+            updateHome();
+          }
+          function updateHome() {
+            document.getElementById('level-label').textContent = `Уровень ${state.level}`;
+            document.getElementById('hints-count').textContent = `Подсказки: ${state.hints}`;
+          }
+          function startLevel(levelId) {
+            currentLevelData = levels.find(l => l.id === levelId) || levels[0];
+            if (!currentLevelData) return;
+            state.foundWords[levelId] = state.foundWords[levelId] || [];
+            usedIndices.clear(); currentWord = '';
+            document.getElementById('game-level-label').textContent = `Уровень ${levelId}`;
+            document.getElementById('hints-count').textContent = `Подсказки: ${state.hints}`;
+            renderCircle(); renderSlots(); renderFoundWords();
+            showScreen('screen-game');
+          }
+          function renderCircle() {
+            const container = document.getElementById('letters-circle');
+            container.innerHTML = '';
+            const letters = currentLevelData.letters;
+            const radius = container.clientWidth / 2 - 30;
+            const centerX = container.clientWidth / 2;
+            const centerY = container.clientHeight / 2;
+            letters.forEach((letter, i) => {
+              const angle = (2 * Math.PI * i) / letters.length - Math.PI / 2;
+              const x = centerX + radius * Math.cos(angle);
+              const y = centerY + radius * Math.sin(angle);
+              const btn = document.createElement('button');
+              btn.className = 'letter-btn';
+              btn.textContent = letter;
+              btn.dataset.index = i;
+              btn.style.left = `${x}px`;
+              btn.style.top = `${y}px`;
+              btn.addEventListener('pointerdown', onLetterPointerDown);
+              container.appendChild(btn);
+            });
+          }
+          function renderSlots() {
+            const slots = document.getElementById('word-slots');
+            slots.innerHTML = '';
+            const len = currentLevelData.words[0]?.length || 0;
+            for (let i = 0; i < len; i++) {
+              const slot = document.createElement('div');
+              slot.className = 'slot';
+              slot.textContent = currentWord[i] || '';
+              slots.appendChild(slot);
+            }
+          }
+          function renderFoundWords() {
+            const container = document.getElementById('found-words');
+            container.innerHTML = '';
+            const found = state.foundWords[currentLevelData.id] || [];
+            found.forEach(w => {
+              const div = document.createElement('div');
+              div.className = 'found-word';
+              div.textContent = w;
+              container.appendChild(div);
+            });
+          }
+          function onLetterPointerDown(e) {
+            e.preventDefault();
+            const index = Number(e.target.dataset.index);
+            if (usedIndices.has(index)) return;
+            activePointerId = e.pointerId;
+            usedIndices.add(index);
+            currentWord += currentLevelData.letters[index];
+            e.target.classList.add('used');
+            renderSlots(); playTone(520, 0.08); vibrate(15);
+            document.addEventListener('pointermove', onPointerMove);
+            document.addEventListener('pointerup', onPointerUp);
+          }
+          function onPointerMove(e) {
+            if (e.pointerId !== activePointerId) return;
+            const el = document.elementFromPoint(e.clientX, e.clientY);
+            if (!el || !el.classList.contains('letter-btn')) return;
+            const index = Number(el.dataset.index);
+            if (usedIndices.has(index)) return;
+            usedIndices.add(index);
+            currentWord += currentLevelData.letters[index];
+            el.classList.add('used');
+            renderSlots(); playTone(600, 0.08); vibrate(10);
+          }
+          function onPointerUp(e) {
+            if (e.pointerId !== activePointerId) return;
+            document.removeEventListener('pointermove', onPointerMove);
+            document.removeEventListener('pointerup', onPointerUp);
+            activePointerId = null;
+            checkWord();
+            usedIndices.clear(); currentWord = '';
+            document.querySelectorAll('.letter-btn.used').forEach(b => b.classList.remove('used'));
+            renderSlots();
+          }
+          function checkWord() {
+            const word = currentWord.toLowerCase();
+            if (!word) return;
+            const words = currentLevelData.words.map(w => w.toLowerCase());
+            const found = state.foundWords[currentLevelData.id] || [];
+            if (words.includes(word) && !found.includes(word)) {
+              found.push(word);
+              state.foundWords[currentLevelData.id] = found;
+              state.hints += 1;
+              saveState(); renderFoundWords(); updateHome();
+              playTone(880, 0.2); vibrate(30);
+              if (found.length === words.length) {
+                state.level += 1; saveState(); updateHome();
+                playTone(1040, 0.3);
+                setTimeout(() => showScreen('screen-home'), 600);
+              }
+            } else if (word.length >= 3) {
+              playTone(300, 0.15);
+            }
+          }
+          function useHint() {
+            if (state.hints <= 0) return;
+            const found = state.foundWords[currentLevelData.id] || [];
+            const remaining = currentLevelData.words.filter(w => !found.includes(w.toLowerCase()));
+            if (remaining.length === 0) return;
+            const targetWord = remaining[0];
+            const hintIndex = targetWord.length - 1;
+            const slot = document.querySelectorAll('.slot')[hintIndex];
+            if (slot) slot.textContent = targetWord[hintIndex];
+            state.hints -= 1; saveState();
+            document.getElementById('hints-count').textContent = `Подсказки: ${state.hints}`;
+            playTone(700, 0.15);
+          }
+          async function watchRewarded() {
+            try {
+              const res = await window.NativeBridge.showRewarded({ adUnitId: 'R-M-000000-00' });
+              if (res && res.rewarded) {
+                state.hints += 2; saveState(); updateHome();
+                alert('Вам начислено +2 подсказки!');
+              }
+            } catch (e) { console.log(e); }
+          }
+          const SHOP_ITEMS = [
+            { id: 'remove_ads', title: 'Убрать рекламу навсегда', desc: 'Больше никакой рекламы', price: '299 ₽' },
+            { id: 'hints_15', title: '15 подсказок', desc: 'Открывают буквы в словах', price: '99 ₽' },
+            { id: 'hints_50', title: '50 подсказок', desc: 'Выгодный набор', price: '249 ₽' }
+          ];
+          function renderShop() {
+            const container = document.getElementById('shop-items');
+            container.innerHTML = '';
+            SHOP_ITEMS.forEach(item => {
+              const div = document.createElement('div');
+              div.className = 'shop-item';
+              div.innerHTML = `<h3>${item.title}</h3><p>${item.desc}</p><button class="btn-primary" data-product-id="${item.id}">Купить — ${item.price}</button>`;
+              div.querySelector('button').addEventListener('click', () => purchase(item.id));
+              container.appendChild(div);
+            });
+          }
+          async function purchase(productId) {
+            const result = await window.NativeBridge.purchase({ productId });
+            if (result && result.success) handlePurchaseSuccess(productId);
+          }
+          function handlePurchaseSuccess(productId) {
+            if (productId === 'remove_ads') { state.adsRemoved = true; saveState(); window.NativeBridge.hideBanner(); }
+            else if (productId === 'hints_15') { state.hints += 15; saveState(); updateHome(); }
+            else if (productId === 'hints_50') { state.hints += 50; saveState(); updateHome(); }
+          }
+          async function restorePurchases() {
+            const result = await window.NativeBridge.restorePurchases();
+            if (result && result.purchases) result.purchases.forEach(p => handlePurchaseSuccess(p.productId));
+          }
+          document.addEventListener('DOMContentLoaded', async () => {
+            loadState(); await loadLevels(); renderShop();
+            document.getElementById('btn-play').addEventListener('click', () => startLevel(state.level));
+            document.getElementById('btn-settings').addEventListener('click', () => showScreen('screen-settings'));
+            document.getElementById('btn-shop').addEventListener('click', () => showScreen('screen-shop'));
+            document.getElementById('btn-back-home').addEventListener('click', () => showScreen('screen-home'));
+            document.getElementById('btn-back-settings').addEventListener('click', () => showScreen('screen-home'));
+            document.getElementById('btn-back-shop').addEventListener('click', () => showScreen('screen-home'));
+            document.getElementById('btn-hint').addEventListener('click', useHint);
+            document.getElementById('btn-rewarded').addEventListener('click', watchRewarded);
+            document.getElementById('btn-restore-purchases').addEventListener('click', restorePurchases);
+            document.getElementById('font-scale').addEventListener('change', (e) => {
+              state.fontScale = parseFloat(e.target.value); applySettings(); saveState();
+            });
+            document.getElementById('sound-toggle').addEventListener('change', (e) => {
+              state.soundEnabled = e.target.checked;
+              if (state.soundEnabled) startMusic(); else stopMusic();
+              saveState();
+            });
+            document.getElementById('music-toggle').addEventListener('change', (e) => {
+              state.musicEnabled = e.target.checked;
+              if (state.musicEnabled) startMusic(); else stopMusic();
+              saveState();
+            });
+            document.getElementById('vibration-toggle').addEventListener('change', (e) => {
+              state.vibrationEnabled = e.target.checked; saveState();
+            });
+            if (!state.adsRemoved && navigator.onLine) window.NativeBridge.showBanner({ adUnitId: 'R-M-000000-00' });
+            if (state.musicEnabled) startMusic();
+          });
+          EOF_JS
+
+          cat << 'EOF_GEN' > scripts/gen_levels.py
+          import json, os, random, urllib.request
+          from collections import defaultdict
+
+          words = []
+          url = "https://raw.githubusercontent.com/Harrix/Russian-Nouns/main/dist/russian_nouns.txt"
+          try:
+              raw = urllib.request.urlopen(url, timeout=30).read().decode("utf-8")
+              for line in raw.splitlines():
+                  w = line.strip().lower()
+                  if w.isalpha() and all("а" <= c <= "я" or c == "ё" for c in w) and 3 <= len(w) <= 7:
+                      words.append(w)
+          except Exception:
+              pass
+
+          if len(words) < 200:
+              words = ["дом","кот","лес","сад","мир","сон","нос","рот","лук","суп","сыр","чай","мед","шар","мяч","стол","стул","окно","дверь","рука","нога","голова","глаз","ухо","день","ночь","утро","вечер","зима","весна","лето","осень","вода","огонь","земля","небо","солнце","луна","звезда","река","море","озеро","гора","поле","цветок","дерево","трава","лист","ягода","гриб","хлеб","молоко","масло","мясо","рыба","птица","собака","кошка","мышь","заяц","волк","лиса","медведь","конь","корова","коза","овца","курица","утка","гусь","книга","тетрадь","ручка","карандаш","бумага","письмо","слово","буква","число","счет","время","час","минута","год","месяц","неделя","праздник","подарок","гость","друг","семья","мама","папа","бабушка","дедушка","сын","дочь","брат","сестра","город","село","улица","крыша","стена","пол","потолок"]
+
+          groups = defaultdict(list)
+          for w in set(words):
+              groups["".join(sorted(w))].append(w)
+
+          sorted_groups = sorted(groups.items(), key=lambda x: -len(x[1]))
+          levels = []
+          for key, wlist in sorted_groups:
+              if len(levels) >= 3000:
+                  break
+              if len(levels) < 50:
+                  wlist = [w for w in wlist if len(w) <= 4]
+                  if not wlist:
+                      continue
+              selected = wlist[:4]
+              letters = list(key)
+              random.shuffle(letters)
+              levels.append({
+                  "id": len(levels) + 1,
+                  "letters": letters,
+                  "words": selected,
+                  "bonusWords": wlist[4:8]
+              })
+
+          while len(levels) < 3000 and levels:
+              base = dict(levels[len(levels) % len(levels)])
+              base["id"] = len(levels) + 1
+              levels.append(base)
+
+          os.makedirs("www", exist_ok=True)
+          with open("www/levels.json", "w", encoding="utf-8") as f:
+              json.dump(levels[:3000], f, ensure_ascii=False)
+          print("Сгенерировано уровней:", len(levels[:3000]))
+          EOF_GEN
+
+          cat << 'EOF_MAIN' > .github/templates/MainActivity.kt
+          package ru.dimkalkin.wordgame
+
+          import android.os.Bundle
+          import com.getcapacitor.BridgeActivity
+
+          class MainActivity : BridgeActivity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  registerPlugin(NativeBridgePlugin::class.java)
+                  super.onCreate(savedInstanceState)
+              }
+          }
+          EOF_MAIN
+
+          cat << 'EOF_PLUGIN' > .github/templates/NativeBridgePlugin.kt
+          package ru.dimkalkin.wordgame
+
+          import android.os.Vibrator
+          import android.view.Gravity
+          import android.view.ViewGroup
+          import android.widget.FrameLayout
+          import com.getcapacitor.JSArray
+          import com.getcapacitor.JSObject
+          import com.getcapacitor.Plugin
+          import com.getcapacitor.PluginCall
+          import com.getcapacitor.PluginMethod
+          import com.getcapacitor.annotation.CapacitorPlugin
+          import com.yandex.mobile.ads.banner.BannerAdSize
+          import com.yandex.mobile.ads.banner.BannerAdView
+          import com.yandex.mobile.ads.common.AdRequest
+          import com.yandex.mobile.ads.common.MobileAds
+          import java.lang.reflect.Proxy
+
+          @CapacitorPlugin(name = "NativeBridge")
+          class NativeBridgePlugin : Plugin() {
+              private var bannerAdView: BannerAdView? = null
+
+              override fun load() {
+                  MobileAds.initialize(context) {}
+              }
+
+              @PluginMethod
+              fun showBanner(call: PluginCall) {
+                  val adUnitId = call.getString("adUnitId") ?: run { call.reject("adUnitId"); return }
+                  activity.runOnUiThread {
+                      if (bannerAdView == null) {
+                          val banner = BannerAdView(activity)
+                          banner.setAdSize(BannerAdSize.stickySize(activity, 320))
+                          val root = activity.findViewById<ViewGroup>(android.R.id.content)
+                          val params = FrameLayout.LayoutParams(
+                              FrameLayout.LayoutParams.MATCH_PARENT,
+                              FrameLayout.LayoutParams.WRAP_CONTENT
+                          ).apply { gravity = Gravity.BOTTOM }
+                          root.addView(banner, params)
+                          bannerAdView = banner
+                      }
+                      bannerAdView?.setAdUnitId(adUnitId)
+                      bannerAdView?.loadAd(AdRequest.Builder().build())
+                      call.resolve()
+                  }
+              }
+
+              @PluginMethod
+              fun hideBanner(call: PluginCall) {
+                  activity.runOnUiThread {
+                      bannerAdView?.let {
+                          (it.parent as? ViewGroup)?.removeView(it)
+                          it.destroy()
+                      }
+                      bannerAdView = null
+                      call.resolve()
+                  }
+              }
+
+              @PluginMethod
+              fun showRewarded(call: PluginCall) {
+                  activity.runOnUiThread {
+                      try {
+                          val requestClass = Class.forName("com.yandex.mobile.ads.common.AdRequest")
+                          val builderClass = Class.forName("com.yandex.mobile.ads.common.AdRequest\$Builder")
+                          val builder = builderClass.getConstructor().newInstance()
+                          val adRequest = builderClass.getMethod("build").invoke(builder)
+
+                          val loaderClass = Class.forName("com.yandex.mobile.ads.rewarded.RewardedAdLoader")
+                          val loader = loaderClass.getConstructor().newInstance()
+                          val loadListenerClass = Class.forName("com.yandex.mobile.ads.rewarded.RewardedAdLoadListener")
+                          val loadProxy = Proxy.newProxyInstance(
+                              loadListenerClass.classLoader,
+                              arrayOf(loadListenerClass)
+                          ) { _, method, args ->
+                              if (method.name == "onAdLoaded" && args != null && args.isNotEmpty()) {
+                                  val ad = args[0]
+                                  val eventClass = Class.forName("com.yandex.mobile.ads.rewarded.RewardedAdEventListener")
+                                  val eventProxy = Proxy.newProxyInstance(
+                                      eventClass.classLoader,
+                                      arrayOf(eventClass)
+                                  ) { _, m, _ ->
+                                      if (m.name == "onRewarded") call.resolve(JSObject().apply { put("rewarded", true) })
+                                      if (m.name == "onAdFailedToShow") call.resolve(JSObject().apply { put("rewarded", false) })
+                                      null
+                                  }
+                                  ad.javaClass.getMethod("setAdEventListener", eventClass).invoke(ad, eventProxy)
+                                  ad.javaClass.getMethod("show", android.app.Activity::class.java).invoke(ad, activity)
+                              } else if (method.name == "onAdFailedToLoad") {
+                                  call.resolve(JSObject().apply { put("rewarded", false) })
+                              }
+                              null
+                          }
+                          loaderClass.getMethod("loadAd", requestClass, loadListenerClass).invoke(loader, adRequest, loadProxy)
+                      } catch (e: Throwable) {
+                          call.resolve(JSObject().apply { put("rewarded", false) })
+                      }
+                  }
+              }
+
+              @PluginMethod
+              fun purchase(call: PluginCall) {
+                  call.resolve(JSObject().apply {
+                      put("success", false)
+                      put("message", "RuStore Pay настраивается в консоли RuStore")
+                  })
+              }
+
+              @PluginMethod
+              fun restorePurchases(call: PluginCall) {
+                  call.resolve(JSObject().apply { put("purchases", JSArray()) })
+              }
+
+              @PluginMethod
+              fun vibrate(call: PluginCall) {
+                  val duration = call.getInt("duration") ?: 20
+                  val vibrator = context.getSystemService(android.content.Context.VIBRATOR_SERVICE) as Vibrator
+                  vibrator.vibrate(duration.toLong())
+                  call.resolve()
+              }
+          }
+          EOF_PLUGIN
+
+          cat << 'EOF_PATCH' > scripts/patch.py
+          import os, re, shutil
+
+          root = os.getcwd()
+          android = os.path.join(root, "android")
+          app_gradle = os.path.join(android, "app", "build.gradle")
+          root_gradle = os.path.join(android, "build.gradle")
+          vars_gradle = os.path.join(android, "variables.gradle")
+          manifest = os.path.join(android, "app", "src", "main", "AndroidManifest.xml")
+
+          with open(vars_gradle, "r", encoding="utf-8") as f:
+              v = f.read()
+          v = re.sub(r"minSdkVersion\s*=\s*\d+", "minSdkVersion = 24", v)
+          v = re.sub(r"compileSdkVersion\s*=\s*\d+", "compileSdkVersion = 35", v)
+          v = re.sub(r"targetSdkVersion\s*=\s*\d+", "targetSdkVersion = 35", v)
+          with open(vars_gradle, "w", encoding="utf-8") as f:
+              f.write(v)
+
+          with open(root_gradle, "r", encoding="utf-8") as f:
+              rg = f.read()
+          if "kotlin-gradle-plugin" not in rg:
+              rg = rg.replace("dependencies {", 'dependencies {\n        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.21"', 1)
+          with open(root_gradle, "w", encoding="utf-8") as f:
+              f.write(rg)
+
+          with open(app_gradle, "r", encoding="utf-8") as f:
+              ag = f.read()
+          if "kotlin-android" not in ag:
+              ag = ag.replace("apply plugin: 'com.android.application'", "apply plugin: 'com.android.application'\napply plugin: 'kotlin-android'", 1)
+          ag = ag.replace('namespace "com.example.app"', 'namespace "ru.dimkalkin.wordgame"')
+          ag = ag.replace('applicationId "com.example.app"', 'applicationId "ru.dimkalkin.wordgame"')
+          ag = re.sub(r"sourceCompatibility\s+JavaVersion\.\w+", "sourceCompatibility JavaVersion.VERSION_17", ag)
+          ag = re.sub(r"targetCompatibility\s+JavaVersion\.\w+", "targetCompatibility JavaVersion.VERSION_17", ag)
+          if "kotlinOptions" not in ag:
+              ag = ag.replace("android {", 'android {\n    kotlinOptions { jvmTarget = "17" }', 1)
+          if "signingConfigs" not in ag:
+              ag = ag.replace("defaultConfig {", '''signingConfigs {
+              release {
+                  storeFile file("release.keystore")
+                  storePassword "wordgame123"
+                  keyAlias "wordgame"
+                  keyPassword "wordgame123"
+              }
+          }
+          defaultConfig {''', 1)
+              ag = ag.replace("release {\n            minifyEnabled false", "release {\n            signingConfig signingConfigs.release\n            minifyEnabled false")
+              ag = ag.replace("release {\n                minifyEnabled false", "release {\n                signingConfig signingConfigs.release\n                minifyEnabled false")
+          if "mobileads" not in ag:
+              ag = ag.replace("dependencies {", 'dependencies {\n    implementation "com.yandex.android:mobileads:7.15.0"', 1)
+          with open(app_gradle, "w", encoding="utf-8") as f:
+              f.write(ag)
+
+          with open(manifest, "r", encoding="utf-8") as f:
+              m = f.read()
+          perms = '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    '
+          if "ACCESS_NETWORK_STATE" not in m:
+              m = m.replace("<application", perms + "<application", 1)
+          with open(manifest, "w", encoding="utf-8") as f:
+              f.write(m)
+
+          pkg_dir = os.path.join(android, "app", "src", "main", "java", "ru", "dimkalkin", "wordgame")
+          os.makedirs(pkg_dir, exist_ok=True)
+          old_dir = os.path.join(android, "app", "src", "main", "java", "com", "example", "app")
+          if os.path.exists(old_dir):
+              shutil.rmtree(old_dir)
+          for fn in ["MainActivity.kt", "NativeBridgePlugin.kt"]:
+              shutil.copy(os.path.join(root, ".github", "templates", fn), os.path.join(pkg_dir, fn))
+          print("PATCH OK")
+          EOF_PATCH
+
+      - name: Install Capacitor
+        run: |
+          npm install
+          npx cap add android
+          npx cap sync android
+
+      - name: Patch Android project
+        run: |
+          python3 scripts/gen_levels.py
+          python3 scripts/patch.py
+
+      - name: Create release keystore
+        run: |
+          cd android/app
+          keytool -genkeypair -v -keystore release.keystore -alias wordgame \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass wordgame123 -keypass wordgame123 \
+            -dname "CN=WordGame, O=WordGame, C=RU"
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: wordgame-apk
+          path: android/app/build/outputs/apk/release/*.apk
+
+      - name: Upload keystore
+        uses: actions/upload-artifact@v4
+        with:
+          name: wordgame-keystore
+          path: android/app/release.keystore
